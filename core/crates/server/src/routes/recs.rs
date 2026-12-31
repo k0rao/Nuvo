@@ -2,10 +2,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use nuvo_contracts::{ExcludedItem, Items, NotInterestedRequest, NotInterestedResult, PoolRequest, RankRequest, RankResponse, SeedsResponse, SuppressionItem};
+use nuvo_contracts::{
+    ExcludedItem, Items, NotInterestedRequest, NotInterestedResult, PoolRequest, RankRequest, RankResponse, SeedsResponse, SuppressionItem, TrackFields,
+    WaveArtist, WaveDescriptor, WavePlanRequest, WavePlanResponse, WaveRankRequest, WaveRankResponse,
+};
 use nuvo_crypto::random_bytes;
 use nuvo_match::{Answer, Candidate, Reason, Source};
-use nuvo_recs::{pool, rank, rewards, starters, suppress};
+use nuvo_recs::{pool, rank, rewards, starters, suppress, wave};
 use nuvo_soundcloud::{SoundCloud, map};
 use nuvo_store::{alternatives, now_ms, tracks};
 use serde::{Deserialize, Serialize};
@@ -13,11 +16,14 @@ use serde_json::Value;
 
 use crate::error::ApiError;
 use crate::extract::JsonBody;
+use crate::scrobbler;
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/v1/recs/rank", post(rank_batch))
+        .route("/v1/recs/wave/plan", post(wave_plan))
+        .route("/v1/recs/wave/rank", post(wave_rank))
         .route("/v1/recs/seeds", get(seeds))
         .route("/v1/recs/pool", put(replace_pool))
         .route("/v1/recs/pool/sc-related", post(sc_related))
@@ -33,6 +39,97 @@ async fn rank_batch(State(state): State<AppState>, JsonBody(req): JsonBody<RankR
     let data = state.data()?;
     let seed = u64::from_le_bytes(random_bytes::<8>());
     Ok(Json(data.db.call(move |c| rank::rank(c, &req, now_ms(), seed)).await?))
+}
+
+fn primary_artist(fields: &TrackFields) -> String {
+    serde_json::from_str::<Vec<Value>>(&fields.artists_json)
+        .ok()
+        .and_then(|artists| {
+            artists
+                .iter()
+                .filter_map(|a| a.get("name").and_then(Value::as_str))
+                .map(str::trim)
+                .find(|name| !name.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| fields.artist.clone())
+}
+
+const WAVE_TRACKS_LIMIT: usize = 50;
+const WAVE_ARTISTS_LIMIT: usize = 30;
+
+async fn wave_plan(State(state): State<AppState>, JsonBody(req): JsonBody<WavePlanRequest>) -> Result<Json<WavePlanResponse>, ApiError> {
+    let data = state.data()?;
+    let now = now_ms();
+    let seed = req.seed;
+    let fields = data.db.call(move |c| tracks::upsert(c, &seed, now)).await?;
+    let seed_id = fields.id.clone();
+    let title = fields.title.clone();
+    let artist = primary_artist(&fields);
+
+    let cached = data.db.call({ let id = seed_id.clone(); move |c| wave::cached(c, &id, now) }).await?;
+    let mut cached_hit = false;
+    let (similar, artists) = match cached {
+        Some((tracks, artists)) => {
+            cached_hit = true;
+            (tracks, artists)
+        }
+        None => {
+            let creds = data.db.call({ let secrets = data.secrets.clone(); move |c| scrobbler::credentials(c, &secrets) }).await?;
+            match creds {
+                None => (Vec::new(), Vec::new()),
+                Some(creds) => {
+                    let (tracks, artists) = tokio::join!(
+                        state.lastfm.similar_tracks(&creds, &artist, &title, WAVE_TRACKS_LIMIT),
+                        state.lastfm.similar_artists(&creds, &artist, WAVE_ARTISTS_LIMIT)
+                    );
+                    let mut fetched_any = false;
+                    let tracks: Vec<WaveDescriptor> = match tracks {
+                        Ok(list) => {
+                            fetched_any = true;
+                            list.into_iter().map(|t| WaveDescriptor { title: t.title, artist: t.artist, score: t.match_score, mbid: t.mbid }).collect()
+                        }
+                        Err(err) => {
+                            tracing::debug!(%err, "wave: similar tracks unavailable");
+                            Vec::new()
+                        }
+                    };
+                    let artists: Vec<WaveArtist> = match artists {
+                        Ok(list) => {
+                            fetched_any = true;
+                            list.into_iter().map(|a| WaveArtist { name: a.name, score: a.match_score }).collect()
+                        }
+                        Err(err) => {
+                            tracing::debug!(%err, "wave: similar artists unavailable");
+                            Vec::new()
+                        }
+                    };
+                    if fetched_any {
+                        let store_id = seed_id.clone();
+                        let store_tracks = tracks.clone();
+                        let store_artists = artists.clone();
+                        let stored = data
+                            .db
+                            .call(move |c| wave::store(c, &store_id, &store_tracks, &store_artists, now))
+                            .await;
+                        if let Err(err) = stored {
+                            tracing::warn!(%err, "wave: cache write failed");
+                        }
+                    }
+                    (tracks, artists)
+                }
+            }
+        }
+    };
+    let source = if similar.is_empty() && artists.is_empty() { "local" } else { "lastfm" };
+    Ok(Json(wave::plan(&seed_id, &similar, &artists, cached_hit, source)))
+}
+
+async fn wave_rank(State(state): State<AppState>, JsonBody(req): JsonBody<WaveRankRequest>) -> Result<Json<WaveRankResponse>, ApiError> {
+    let data = state.data()?;
+    let seed = u64::from_le_bytes(random_bytes::<8>());
+    let response = data.db.call(move |c| wave::rank(c, &req, now_ms(), seed)).await?;
+    Ok(Json(response))
 }
 
 #[derive(Deserialize)]

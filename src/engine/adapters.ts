@@ -43,7 +43,7 @@ const fromMatch = (t: MatchTrack, like: Track): Track => ({
   coverUrl: t.cover?.url ?? like.coverUrl,
 });
 
-async function post<T>(doFetch: typeof fetch, url: string, body: unknown, signal: AbortSignal): Promise<T | null> {
+export async function post<T>(doFetch: typeof fetch, url: string, body: unknown, signal: AbortSignal): Promise<T | null> {
   try {
     const response = await doFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
     return response.ok ? ((await response.json()) as T) : null;
@@ -97,7 +97,7 @@ const names = (artists: string): string[] =>
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean);
 
-async function hiddenBy(base: string, doFetch: typeof fetch, signal: AbortSignal): Promise<(track: Track) => boolean> {
+export async function hiddenBy(base: string, doFetch: typeof fetch, signal: AbortSignal): Promise<(track: Track) => boolean> {
   const client = createRecsClient(base, (input, init) => doFetch(input, { ...init, signal }));
   const list = await client.suppressions();
   if (list === "locked" || list === "unavailable") return () => false;
@@ -113,7 +113,7 @@ async function hiddenBy(base: string, doFetch: typeof fetch, signal: AbortSignal
     });
 }
 
-function capPerArtist(tracks: Track[]): Track[] {
+export function capPerArtist(tracks: Track[]): Track[] {
   const seen = new Map<string, number>();
   return tracks.filter((t) => {
     const key = names(t.artists)[0] ?? t.id;
@@ -123,8 +123,8 @@ function capPerArtist(tracks: Track[]): Track[] {
   });
 }
 
-export function createContinuation(base: string, catalog: CatalogPort, doFetch: typeof fetch = (i, n) => fetch(i, n), match?: MatchPort): ContinuationPort {
-  const listFor = async (seed: string, signal: AbortSignal): Promise<Track[]> => {
+export function radioListFor(base: string, catalog: CatalogPort, doFetch: typeof fetch) {
+  return async (seed: string, signal: AbortSignal): Promise<Track[]> => {
     try {
       if (!isSoundCloud(seed)) return await catalog.radio(seed, { limit: RADIO_CANDIDATES }, signal);
       const response = await doFetch(`${base}/v1/sc/tracks/${seed}/related?limit=${RADIO_CANDIDATES}`, { signal });
@@ -135,7 +135,10 @@ export function createContinuation(base: string, catalog: CatalogPort, doFetch: 
       return [];
     }
   };
-  const localRelated = async (seed: string, signal: AbortSignal): Promise<{ seed?: unknown; items?: unknown[] } | null> => {
+}
+
+export function localRelatedFor(base: string, doFetch: typeof fetch) {
+  return async (seed: string, signal: AbortSignal): Promise<{ seed?: unknown; items?: unknown[] } | null> => {
     try {
       const response = await doFetch(`${base}/v1/local/related?seed=${encodeURIComponent(seed)}&limit=${LOCAL_CANDIDATES}`, { signal });
       if (!response.ok) return null;
@@ -145,6 +148,11 @@ export function createContinuation(base: string, catalog: CatalogPort, doFetch: 
       return null;
     }
   };
+}
+
+export function createContinuation(base: string, catalog: CatalogPort, doFetch: typeof fetch = (i, n) => fetch(i, n), match?: MatchPort): ContinuationPort {
+  const listFor = radioListFor(base, catalog, doFetch);
+  const localRelated = localRelatedFor(base, doFetch);
   return {
     async next(request: ContinuationRequest): Promise<Suggested[]> {
       const seed = request.context.startsWith("radio:") ? request.seeds[0] : request.seeds[request.seeds.length - 1];

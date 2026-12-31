@@ -49,6 +49,23 @@ async fn mock() -> (String, Arc<Mutex<Vec<Vec<(String, String)>>>>) {
                     "auth.getSession" => (StatusCode::FORBIDDEN, Json(json!({"error": 14, "message": "Unauthorized Token"}))),
                     "track.updateNowPlaying" => (StatusCode::OK, Json(json!({"nowplaying": {}}))),
                     "track.scrobble" => (StatusCode::OK, Json(json!({"scrobbles": {"@attr": {"accepted": 2, "ignored": 0}}}))),
+                    "track.getSimilar" => (
+                        StatusCode::OK,
+                        Json(json!({"similartracks": {"track": [
+                            {"name": "Close One", "artist": {"name": "Other", "mbid": "a"}, "match": "0.95", "mbid": "m1"},
+                            {"name": "Close Two", "artist": {"name": "Another"}, "match": 0.5},
+                            {"name": "No Artist", "match": "0.9"},
+                            {"name": " ", "artist": {"name": "Blank"}, "match": "0.9"}
+                        ]}})),
+                    ),
+                    "artist.getSimilar" => (
+                        StatusCode::OK,
+                        Json(json!({"similarartists": {"artist": [
+                            {"name": "Neighbour", "match": "0.8"},
+                            {"name": "Solo", "match": "1.5"},
+                            {"name": ""}
+                        ]}})),
+                    ),
                     _ => (StatusCode::BAD_REQUEST, Json(json!({"error": 3, "message": "Invalid Method"}))),
                 }
             }
@@ -123,6 +140,53 @@ async fn scrobble_batch_validation() {
     let oversized = vec![Scrobble { track: song(0), timestamp: 0 }; MAX_BATCH + 1];
     let err = client.scrobble(&creds(SECRET), "sk-1", &oversized).await.unwrap_err();
     assert!(matches!(err, LastfmError::InvalidBatch), "oversized batch rejected");
+}
+
+#[tokio::test]
+async fn similar_tracks_and_artists_parse_both_shapes() {
+    let (base, calls) = mock().await;
+    let client = Lastfm::new(base);
+    let similar = client.similar_tracks(&creds(SECRET), "Seed Artist", "Seed Song", 50).await.unwrap();
+    assert_eq!(similar.len(), 2);
+    assert_eq!((similar[0].title.as_str(), similar[0].artist.as_str()), ("Close One", "Other"));
+    assert_eq!(similar[0].match_score, 0.95);
+    assert_eq!(similar[0].mbid.as_deref(), Some("m1"));
+    assert_eq!(similar[1].match_score, 0.5, "numeric match is accepted");
+    assert_eq!(similar[1].mbid, None);
+
+    let artists = client.similar_artists(&creds(SECRET), "Seed Artist", 30).await.unwrap();
+    assert_eq!(artists.len(), 2);
+    assert_eq!(artists[0].name, "Neighbour");
+    assert_eq!(artists[0].match_score, 0.8);
+    assert_eq!(artists[1].match_score, 1.0, "scores are clamped to 1");
+
+    let calls = calls.lock().unwrap();
+    let has = |call: &Vec<(String, String)>, k: &str, v: &str| call.iter().any(|(name, value)| name == k && value == v);
+    assert!(has(&calls[0], "method", "track.getSimilar") && has(&calls[0], "artist", "Seed Artist") && has(&calls[0], "track", "Seed Song"));
+    assert!(has(&calls[0], "limit", "50") && has(&calls[0], "api_key", "key1"));
+    assert!(has(&calls[1], "method", "artist.getSimilar") && has(&calls[1], "artist", "Seed Artist") && has(&calls[1], "limit", "30"));
+}
+
+#[tokio::test]
+async fn similar_answers_with_a_single_object_or_empty_list() {
+    let app = Router::new().route(
+        "/2.0/",
+        post(|Form(params): Form<Vec<(String, String)>>| async move {
+            let method = params.iter().find(|(k, _)| k == "method").map(|(_, v)| v.clone()).unwrap_or_default();
+            match method.as_str() {
+                "track.getSimilar" => (StatusCode::OK, Json(json!({"similartracks": {"track": {"name": "Only", "artist": "Solo", "match": "0.4"}}}))),
+                _ => (StatusCode::OK, Json(json!({"similarartists": {}}))),
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = Lastfm::new(format!("http://{addr}/2.0/"));
+    let tracks = client.similar_tracks(&creds(SECRET), "A", "B", 5).await.unwrap();
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].artist, "Solo", "a bare artist string is accepted");
+    assert!(client.similar_artists(&creds(SECRET), "A", 5).await.unwrap().is_empty());
 }
 
 #[test]

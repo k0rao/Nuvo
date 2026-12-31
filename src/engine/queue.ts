@@ -74,6 +74,7 @@ export function appendBatch(
   random: Random,
   newId: NewId,
   reasons?: ReadonlyMap<string, RankReason>,
+  origin: Origin = "continuation",
 ): QueueState {
   const known = new Set(state.entries.map((e) => e.track.id));
   const fresh: QueueEntry[] = [];
@@ -81,7 +82,7 @@ export function appendBatch(
   for (const track of tracks) {
     if (known.has(track.id)) continue;
     known.add(track.id);
-    const added = entry(track, "continuation", ++order, newId);
+    const added = entry(track, origin, ++order, newId);
     const reason = reasons?.get(track.id);
     fresh.push(reason ? { ...added, reason } : added);
   }
@@ -119,6 +120,19 @@ export function move(state: QueueState, entryId: string, target: number): QueueS
 export function trimToCurrent(state: QueueState): QueueState {
   const here = current(state);
   return here ? { entries: [here], index: 0 } : EMPTY_QUEUE;
+}
+
+/** Drops every Wave entry, keeping the song that is playing as an ordinary list entry. */
+export function dropWave(state: QueueState): QueueState {
+  const here = current(state);
+  if (!state.entries.some((e) => e.origin === "wave")) return state;
+  const entries = state.entries
+    .filter((e) => e.origin !== "wave" || e === here)
+    .map((e) => (e === here && e.origin === "wave" ? { ...e, origin: "list" as const } : e));
+  if (entries.length === 0) return EMPTY_QUEUE;
+  const at = here ? entries.findIndex((e) => e.entryId === here.entryId) : -1;
+  const index = at >= 0 ? at : Math.min(Math.max(state.index, 0), entries.length - 1);
+  return { entries, index };
 }
 
 export function shuffleUpcoming(state: QueueState, random: Random): QueueState {

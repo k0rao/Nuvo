@@ -4,7 +4,7 @@ import { gainFromSlider, sliderFromGain } from "./tempo";
 import type { SpectrumListener } from "./audio/spectrum";
 import { fallbackReason, sourceLabel } from "./stateLine";
 import { streamFormat } from "./streamFormat";
-import { isStation, type PlayerView, type RepeatMode, type Track, type TuningState } from "./types";
+import { isStation, type Origin, type PlayerView, type RepeatMode, type Track, type TuningState } from "./types";
 
 type LegacyTrack = Track & { playCount: number };
 
@@ -46,6 +46,7 @@ export interface PlayerState extends TuningState {
   positionMs: number;
   durationMs: number;
   queue: LegacyTrack[];
+  origins: Origin[];
   currentIndex: number;
   volume: number;
   repeat: RepeatMode;
@@ -87,12 +88,14 @@ type Mirrored = Omit<
 // The entries array only changes with the queue; progress publishes four times a second and must not remap it.
 let mappedEntries: PlayerView["entries"] | null = null;
 let mappedQueue: LegacyTrack[] = [];
+let mappedOrigins: Origin[] = [];
 let mappedAutoplayFrom = -1;
 
 function fromView(view: PlayerView): Mirrored {
   if (view.entries !== mappedEntries) {
     mappedEntries = view.entries;
     mappedQueue = view.entries.map((e) => toLegacy(e.track));
+    mappedOrigins = view.entries.map((e) => e.origin);
     mappedAutoplayFrom = view.entries.findIndex((entry) => entry.origin === "continuation");
   }
   const autoplayFrom = mappedAutoplayFrom;
@@ -102,6 +105,7 @@ function fromView(view: PlayerView): Mirrored {
     positionMs: view.positionMs,
     durationMs: view.durationMs,
     queue: mappedQueue,
+    origins: mappedOrigins,
     currentIndex: view.index,
     volume: view.volume,
     repeat: view.repeat,
@@ -200,6 +204,9 @@ export const playerEngine = {
   setShuffle: (on: boolean) => player().setShuffle(on),
   setRepeat: (mode: RepeatMode) => player().setRepeat(mode),
   startRadioStation: (track: Track) => player().startRadio(fromLegacy(track)),
+  startWave: (track?: Track) => player().startWave(track ? fromLegacy(track) : undefined),
+  stopWave: () => player().stopWave(),
+  toggleWave: (track?: Track) => player().toggleWave(track ? fromLegacy(track) : undefined),
   addToQueue: (track: Track) => player().append(fromLegacy(track)),
   playNext: (track: Track) => player().insertNext(fromLegacy(track)),
   playShuffled: (tracks: Track[], context?: string | null, cover?: string | null) =>

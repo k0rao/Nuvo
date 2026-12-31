@@ -139,6 +139,7 @@ The full list is in [the release notes](https://github.com/Ziuziuk-Denys/Nuvo/re
 - Likes, saved albums and artists, playlists with custom covers, a duplicate finder, and artist pages with the latest release, popular songs and what you played
 - Playlists you can merge, sort six ways, keep offline, restore after a delete and pin
 - Mixes and radio from your plays and likes, "Not interested" with undo, a dislike button on every song
+- Wave: an endless queue that follows the sound of what is playing, learns from skips and dislikes, and marks its picks with a wave in the queue
 - Statistics with a listening history that you can pause, export or delete
 - Your own files: drop songs or folders on the window. Nuvo reads their tags, covers and `.lrc` files
 

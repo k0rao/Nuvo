@@ -14,7 +14,7 @@ export interface Track {
   permalinkUrl?: string;
 }
 
-export type Origin = "list" | "next" | "queued" | "continuation";
+export type Origin = "list" | "next" | "queued" | "continuation" | "wave";
 
 export interface RankReason {
   // Later kinds may appear: readers must skip unknown ones
@@ -166,7 +166,12 @@ export function splitContext(context: string | null): { type: string; id?: strin
 }
 
 export function isStation(context: string | null): boolean {
-  return splitContext(context)?.type === "radio";
+  const type = splitContext(context)?.type;
+  return type === "radio" || type === "wave";
+}
+
+export function isWave(context: string | null): boolean {
+  return splitContext(context)?.type === "wave";
 }
 
 export function isSoundCloudId(id: string): boolean {

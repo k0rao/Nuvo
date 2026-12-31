@@ -35,6 +35,7 @@ export const ICON_NAMES = [
   "output",
   "recognize",
   "radio",
+  "wave",
   "reverb",
   "home",
   "library",

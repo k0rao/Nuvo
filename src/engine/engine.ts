@@ -25,6 +25,7 @@ import { clampVolume, nextTempo, type Tempo } from "./tempo";
 import {
   primarySource,
   isStation,
+  isWave,
   NETWORK_CAUSES,
   SYSTEM_DEFAULT,
   type Cause,
@@ -76,6 +77,8 @@ export interface EngineDeps {
   decks: DeckPort;
   resolver: ResolverLike;
   continuation: ContinuationPort;
+  /** Fills the queue while Wave is on; falls back to `continuation` when absent. */
+  wave?: ContinuationPort;
   postReport(body: PlaybackEventBody): Promise<void>;
   storage: KeyValue;
   now(): number;
@@ -176,7 +179,8 @@ export class Engine {
     const continuation: ContinuationPort = {
       next: async (request) => {
         await this.settledReports();
-        return deps.continuation.next(request);
+        const port = isWave(request.context) ? (deps.wave ?? deps.continuation) : deps.continuation;
+        return port.next(request);
       },
     };
     this.refill = new Refill(
@@ -277,7 +281,7 @@ export class Engine {
       durationMs: this.durationMs,
       context: this.context,
       listCover: this.listCover,
-      continuing: upcoming.length > 0 && upcoming.every((e) => e.origin === "continuation"),
+      continuing: upcoming.length > 0 && upcoming.every((e) => e.origin === "continuation" || e.origin === "wave"),
       repeat: this.prefs.repeat,
       shuffle: this.prefs.shuffle,
       volume: this.prefs.volume,
@@ -355,6 +359,38 @@ export class Engine {
     this.lyricsPending = true;
     this.startEntry(0);
     void this.refill.now();
+  }
+
+  startWave(track?: Track): void {
+    if (this.disposed) return;
+    const seed = track ?? Q.current(this.queue)?.track;
+    if (!seed) return;
+    this.commandRan();
+    this.context = `wave:${seed.id}`;
+    this.listCover = seed.coverUrl || null;
+    if (this.prefs.repeat === "all") this.setRepeat("off");
+    this.queue = Q.fromList([seed], 0, false, this.deps.random, this.deps.newId);
+    this.passFailures.clear();
+    // the queue was replaced, so startEntry cannot see a track change: the new list's track follows
+    this.lyricsPending = true;
+    this.startEntry(0);
+    void this.refill.now();
+  }
+
+  stopWave(): void {
+    if (this.disposed) return;
+    if (!isWave(this.context)) return;
+    this.commandRan();
+    this.refill.cancel();
+    this.queue = Q.dropWave(this.queue);
+    this.context = null;
+    this.listCover = null;
+    this.queueChanged();
+  }
+
+  toggleWave(track?: Track): void {
+    if (isWave(this.context)) this.stopWave();
+    else this.startWave(track);
   }
 
   toggle(): void {
@@ -1361,10 +1397,13 @@ export class Engine {
 
   private buildRefill(): ContinuationRequest & { accept(tracks: Suggested[]): void } {
     const station = this.station;
+    const wave = isWave(this.context);
     const context = this.context;
     const token = this.token;
     const entries = this.queue.entries;
-    const seed = context?.slice("radio:".length) ?? "";
+    const currentTrack = Q.current(this.queue)?.track;
+    // Wave moves its seed along with the music: the next batch grows from whatever is playing now.
+    const seed = wave ? (currentTrack?.id ?? context?.slice("wave:".length) ?? "") : (context?.slice("radio:".length) ?? "");
     const contextId = context ? (context.includes(":") ? context.slice(context.indexOf(":") + 1) : context) : "queue";
     const seeds = station
       ? [seed]
@@ -1374,19 +1413,20 @@ export class Engine {
           ),
         ].slice(0, MAX_SEED_IDS);
     return {
-      context: station ? `radio:${seed}` : `continue:${contextId}`,
+      context: wave ? `wave:${seed}` : station ? `radio:${seed}` : `continue:${contextId}`,
       seeds,
       recent: entries.map((e) => e.track.id).slice(-MAX_SEED_IDS),
       sessionId: this.tracker.session,
       limit: BATCH_SIZE,
+      ...(wave && currentTrack ? { seedTracks: [currentTrack] } : {}),
       accept: (tracks) => {
-        const valid = station ? this.context === context : this.token === token;
+        const valid = wave ? isWave(this.context) : station ? this.context === context : this.token === token;
         if (!valid) return;
         const fresh = tracks.filter((t) => !(station && t.id === seed));
         const reasons = new Map(fresh.flatMap((t) => (t.reason ? [[t.id, t.reason] as const] : [])));
         // The reason lives on the queue entry, never on the Track that likes and playlists store.
         const plain = fresh.map(({ reason: _reason, ...t }) => t);
-        this.queue = Q.appendBatch(this.queue, plain, this.prefs.shuffle, this.deps.random, this.deps.newId, reasons);
+        this.queue = Q.appendBatch(this.queue, plain, this.prefs.shuffle, this.deps.random, this.deps.newId, reasons, wave ? "wave" : "continuation");
         this.queueChanged();
       },
     };

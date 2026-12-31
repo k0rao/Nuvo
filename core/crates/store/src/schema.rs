@@ -1,5 +1,6 @@
 /// Append-only. Each entry runs once, in its own transaction, and bumps `PRAGMA user_version`.
-pub const MIGRATIONS: &[&str] = &[r#"
+pub const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE tracks (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -95,21 +96,24 @@ CREATE INDEX recognitions_created ON recognitions(created_at);
     r#"
 ALTER TABLE playlists ADD COLUMN sort_mode TEXT NOT NULL DEFAULT 'manual';
 ALTER TABLE playlists ADD COLUMN sort_desc INTEGER NOT NULL DEFAULT 0;
-"#, r#"
+"#,
+    r#"
 CREATE TABLE playlist_covers (
   playlist_id TEXT PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,
   mime TEXT NOT NULL,
   bytes BLOB NOT NULL,
   updated_at INTEGER NOT NULL
 );
-"#, r#"
+"#,
+    r#"
 CREATE TABLE track_trims (
   track_id TEXT PRIMARY KEY REFERENCES tracks(id),
   start_ms INTEGER NOT NULL,
   end_ms INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-"#, r#"
+"#,
+    r#"
 CREATE TABLE scrobble_queue (
   id INTEGER PRIMARY KEY,
   artist TEXT NOT NULL,
@@ -121,10 +125,12 @@ CREATE TABLE scrobble_queue (
   next_attempt_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX scrobble_queue_due ON scrobble_queue(next_attempt_at);
- "#, r#"
+ "#,
+    r#"
 DELETE FROM play_events WHERE rowid NOT IN (SELECT MIN(rowid) FROM play_events GROUP BY track_id, session_id, started_at);
 CREATE UNIQUE INDEX play_events_idempotent ON play_events(track_id, session_id, started_at);
-"#, r#"
+"#,
+    r#"
 ALTER TABLE play_events ADD COLUMN seek_forward_ms INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE track_keys (
   track_id TEXT PRIMARY KEY REFERENCES tracks(id),
@@ -184,7 +190,8 @@ CREATE INDEX track_keys_artist ON track_keys(artist_key);
 CREATE INDEX suppressions_key ON suppressions(scope, key);
 CREATE INDEX candidate_edges_track ON candidate_edges(track_id);
 CREATE INDEX served_track ON served(track_id, served_at);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE search_history (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('query', 'track', 'artist', 'album', 'playlist')),
@@ -194,7 +201,8 @@ CREATE TABLE search_history (
   at INTEGER NOT NULL
 );
 CREATE INDEX search_history_at ON search_history(at);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE library_flags (
   kind TEXT NOT NULL CHECK (kind IN ('playlist', 'album', 'artist')),
   id TEXT NOT NULL,
@@ -204,9 +212,11 @@ CREATE TABLE library_flags (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (kind, id)
 );
-"#, r#"
+"#,
+    r#"
 CREATE INDEX playlist_items_track ON playlist_items(playlist_id, track_id);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE imports (
   id TEXT PRIMARY KEY,
   source_kind TEXT NOT NULL,
@@ -233,7 +243,8 @@ CREATE TABLE import_rows (
   lease_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX import_rows_order ON import_rows(import_id, position);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS match_memo (
   key TEXT PRIMARY KEY,
   outcome_json TEXT NOT NULL,
@@ -248,7 +259,8 @@ CREATE TABLE IF NOT EXISTS match_standins (
   score INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS cover_entries (
   cache_key TEXT PRIMARY KEY,
   source TEXT NOT NULL,
@@ -260,7 +272,8 @@ CREATE TABLE IF NOT EXISTS cover_entries (
 );
 CREATE INDEX IF NOT EXISTS cover_entries_source ON cover_entries(source);
 CREATE INDEX IF NOT EXISTS cover_entries_served ON cover_entries(last_served_at);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS track_alternatives (
   track_id TEXT PRIMARY KEY,
   source TEXT NOT NULL,
@@ -270,7 +283,8 @@ CREATE TABLE IF NOT EXISTS track_alternatives (
   duration_ms INTEGER,
   created_at INTEGER NOT NULL
 );
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS pool_fetches (
   seed_id TEXT NOT NULL,
   source TEXT NOT NULL,
@@ -280,7 +294,8 @@ CREATE TABLE IF NOT EXISTS pool_fetches (
 );
 INSERT OR IGNORE INTO pool_fetches (seed_id, source, fetched_at, stored)
   SELECT seed_id, source, max(fetched_at), count(*) FROM candidate_edges WHERE source != 'rank' GROUP BY seed_id, source;
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS rec_starters (
   track_id TEXT PRIMARY KEY,
   added_at INTEGER NOT NULL
@@ -290,7 +305,8 @@ UPDATE candidate_edges SET source = 'sc_related' WHERE source = 'soundcloud-radi
 UPDATE OR IGNORE pool_fetches SET source = 'yt_radio' WHERE source = 'youtube-radio';
 UPDATE OR IGNORE pool_fetches SET source = 'sc_related' WHERE source = 'soundcloud-radio';
 DELETE FROM pool_fetches WHERE source IN ('youtube-radio', 'soundcloud-radio');
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS lyrics_user (
   track_id TEXT PRIMARY KEY,
   format TEXT CHECK (format IN ('lrc', 'plain')),
@@ -298,7 +314,8 @@ CREATE TABLE IF NOT EXISTS lyrics_user (
   offset_ms INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER
 );
-"#, r#"
+"#,
+    r#"
 CREATE TABLE tracks_v19 (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -341,7 +358,8 @@ CREATE TABLE IF NOT EXISTS local_files (
 );
 CREATE INDEX IF NOT EXISTS local_files_track ON local_files(track_id);
 CREATE INDEX IF NOT EXISTS local_files_root ON local_files(root_id);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS downloads (
   id TEXT PRIMARY KEY,
   dir TEXT NOT NULL,
@@ -361,13 +379,15 @@ CREATE TABLE IF NOT EXISTS download_items (
   PRIMARY KEY (download_id, position)
 );
 CREATE INDEX IF NOT EXISTS download_items_state ON download_items(state, track_id);
-"#, r#"
+"#,
+    r#"
 ALTER TABLE play_events ADD COLUMN tz_offset_min INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE play_events ADD COLUMN source TEXT;
 UPDATE play_events SET tz_offset_min = (((started_at / 3600000 - hour) % 24 + 37) % 24 - 13) * 60,
   source = (SELECT t.source FROM tracks t WHERE t.id = play_events.track_id);
 CREATE INDEX play_events_started ON play_events(started_at);
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS lyrics_words (
   track_id TEXT PRIMARY KEY,
   source_hash TEXT NOT NULL,
@@ -375,7 +395,8 @@ CREATE TABLE IF NOT EXISTS lyrics_words (
   content TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
-"#, r#"
+"#,
+    r#"
 CREATE TABLE lyrics_made (
   track_id TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('synced', 'aligned', 'transcribed')),
@@ -390,13 +411,24 @@ INSERT INTO lyrics_made (track_id, source, source_hash, model, content, created_
   SELECT track_id, 'synced', source_hash, model, content, created_at FROM lyrics_words;
 DROP TABLE lyrics_words;
 ALTER TABLE lyrics_made RENAME TO lyrics_words;
-"#, r#"
+"#,
+    r#"
 CREATE TABLE IF NOT EXISTS track_notes (
   track_id TEXT PRIMARY KEY REFERENCES tracks(id),
   body TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
-"#, r#"
+"#,
+    r#"
 ALTER TABLE scrobble_queue ADD COLUMN service TEXT NOT NULL DEFAULT 'lastfm';
 CREATE INDEX scrobble_queue_service_due ON scrobble_queue(service, next_attempt_at);
-"#];
+"#,
+    r#"
+CREATE TABLE IF NOT EXISTS wave_cache (
+  seed_id TEXT PRIMARY KEY,
+  tracks_json TEXT NOT NULL,
+  artists_json TEXT NOT NULL,
+  fetched_at INTEGER NOT NULL
+);
+"#,
+];

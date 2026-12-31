@@ -1334,7 +1334,13 @@
       "empty": "The queue is empty",
       "remove": "Remove from queue",
       "then_radio": "Then: radio from {seed}",
+      "wave": "Wave keeps playing songs like this one",
+      "wave_badge": "From Wave",
       "history": "History"
+    },
+    "wave": {
+      "start": "Start Wave",
+      "stop": "Turn Wave off"
     },
     "signin": {
       "title": "Sign in to YouTube",

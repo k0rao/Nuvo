@@ -216,6 +216,7 @@ export function Island(): JSX.Element | null {
         ? t("ui.island.bitrate", { codec: CODEC_NAMES[format.codec] ?? format.codec, bitrate: Math.round(format.bitrate / 1000) })
         : "";
   const repeatLabel = t(`player.repeat_${player.repeat}`);
+  const waveActive = Boolean(player.playbackContext?.startsWith("wave:"));
 
   const onVolumeWheel = (event: WheelEvent<HTMLElement>) => wheelVolume(player.volume ?? 1, event.deltaY);
 
@@ -329,6 +330,12 @@ export function Island(): JSX.Element | null {
             label={repeatLabel}
             className={player.repeat !== "off" ? styles.on : undefined}
             onClick={() => playerEngine.setRepeat(nextRepeatMode(player.repeat, isRadioContext(player.playbackContext)))}
+          />
+          <IconButton
+            icon="wave"
+            label={waveActive ? t("ui.wave.stop") : t("ui.wave.start")}
+            className={waveActive ? styles.on : undefined}
+            onClick={() => playerEngine.toggleWave(player.currentTrack ?? undefined)}
           />
           <IconButton icon="equalizer" label={t("ui.island.sound")} {...expanded("sound")} data-tour="sound" onClick={toggle("sound")} />
           <IconButton icon="playlist-add" label={t("ui.island.add")} {...expanded("add")} data-tour="add" onClick={toggle("add")} />

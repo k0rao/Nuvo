@@ -125,6 +125,12 @@
   transition: none;
 }
 
+.wave {
+  display: inline-flex;
+  align-items: center;
+  color: var(--n-accent, var(--n-ink-2));
+}
+
 .then {
   display: flex;
   align-items: center;

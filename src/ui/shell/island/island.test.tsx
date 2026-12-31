@@ -471,6 +471,7 @@ describe("Island", () => {
     expect(labels).toEqual([
       "player.shuffle_off",
       "player.repeat_off",
+      "ui.wave.start",
       "ui.island.sound",
       "ui.island.add",
       "ui.island.volume",

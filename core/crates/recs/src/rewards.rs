@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use nuvo_contracts::{MAX_TRACK_ID_LEN, RecordPlaybackEvent, local_hour_weekday};
+use nuvo_contracts::{local_hour_weekday, RecordPlaybackEvent, MAX_TRACK_ID_LEN};
 use nuvo_store::StoreError;
-use rusqlite::{Connection, params};
+use rusqlite::{params, Connection};
 
 const DAY_MS: f64 = 86_400_000.0;
 const DECAY_DAYS: f64 = 75.0;
@@ -12,7 +12,7 @@ pub const HISTORY_DAYS: i64 = 365;
 pub const SKIP_AT_ONCE_MS: i64 = 15_000;
 const BROWSING_MIN_PLAYS: i64 = 5;
 const BROWSING_SKIP_RATE: f64 = 0.6;
-pub const AUTOPLAY_CONTEXTS: [&str; 4] = ["radio", "mix", "search", "continue"];
+pub const AUTOPLAY_CONTEXTS: [&str; 5] = ["radio", "mix", "search", "continue", "wave"];
 pub const NEW_ARTIST_MAX_PLAYS: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +60,11 @@ pub fn outcome(play: &Play) -> Outcome {
     let complete = play.end_reason == "complete";
     let skipped = play.end_reason == "skip" || play.end_reason == "next";
     if complete {
-        return if play.seek_forward_ms > 0 { Outcome::Skimmed } else { Outcome::Finished };
+        return if play.seek_forward_ms > 0 {
+            Outcome::Skimmed
+        } else {
+            Outcome::Finished
+        };
     }
     if !skipped {
         return Outcome::Neutral;
@@ -72,7 +76,9 @@ pub fn outcome(play: &Play) -> Outcome {
         return Outcome::SkippedAtOnce;
     }
     match play.duration_ms {
-        Some(duration) if duration > 0 && play.played_ms.saturating_mul(2) >= duration => Outcome::Neutral,
+        Some(duration) if duration > 0 && play.played_ms.saturating_mul(2) >= duration => {
+            Outcome::Neutral
+        }
         _ => Outcome::SkippedLater,
     }
 }
@@ -89,18 +95,32 @@ pub fn reward(outcome: Outcome, replay: bool, skip_weight: f64) -> f64 {
     }
 }
 
-fn skip_weight(context: Option<&str>, own_playlist: bool, session_plays: i64, session_skips: i64) -> f64 {
+fn skip_weight(
+    context: Option<&str>,
+    own_playlist: bool,
+    session_plays: i64,
+    session_skips: i64,
+) -> f64 {
     let context_weight = match context {
         Some(kind) if AUTOPLAY_CONTEXTS.contains(&kind) => 1.5,
         Some("playlist") if own_playlist => 0.5,
         _ => 1.0,
     };
-    let browsing = session_plays >= BROWSING_MIN_PLAYS && session_skips as f64 > BROWSING_SKIP_RATE * session_plays as f64;
-    if browsing { context_weight * 0.5 } else { context_weight }
+    let browsing = session_plays >= BROWSING_MIN_PLAYS
+        && session_skips as f64 > BROWSING_SKIP_RATE * session_plays as f64;
+    if browsing {
+        context_weight * 0.5
+    } else {
+        context_weight
+    }
 }
 
 // Call keys::refresh first so artist keys are known
-pub fn load(conn: &Connection, since: i64, session: Option<&str>) -> Result<Vec<RewardedPlay>, StoreError> {
+pub fn load(
+    conn: &Connection,
+    since: i64,
+    session: Option<&str>,
+) -> Result<Vec<RewardedPlay>, StoreError> {
     let mut stmt = conn.prepare(
         "WITH s AS (SELECT session_id, count(*) AS n, sum(end_reason IN ('skip', 'next')) AS skips
                     FROM play_events WHERE started_at >= ?1 GROUP BY session_id)
@@ -132,7 +152,11 @@ pub fn load(conn: &Connection, since: i64, session: Option<&str>) -> Result<Vec<
         let weight = skip_weight(play.context.as_deref(), r.get(14)?, r.get(11)?, r.get(12)?);
         let outcome = outcome(&play);
         let replay: bool = r.get(13)?;
-        Ok(RewardedPlay { reward: reward(outcome, replay, weight), outcome, play })
+        Ok(RewardedPlay {
+            reward: reward(outcome, replay, weight),
+            outcome,
+            play,
+        })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -183,7 +207,10 @@ impl Affinity {
     }
 
     pub fn bucket(&self, key: &str, bucket: u8) -> f64 {
-        self.bucket.get(&(key.to_string(), bucket)).copied().unwrap_or(0.0)
+        self.bucket
+            .get(&(key.to_string(), bucket))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     pub fn artist_play_count(&self, key: &str) -> u32 {
@@ -202,7 +229,9 @@ fn explicit(conn: &Connection, since: i64) -> Result<Vec<(String, String, i64, f
          WHERE i.added_at >= ?1 AND NOT EXISTS(SELECT 1 FROM taste_excluded x WHERE x.kind = 'track' AND x.id = i.track_id)
            AND NOT EXISTS(SELECT 1 FROM taste_excluded x WHERE x.kind = 'playlist' AND x.id = i.playlist_id)",
     )?;
-    let rows = stmt.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    let rows = stmt.query_map([since], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -221,13 +250,25 @@ pub fn affinity(conn: &Connection, now: i64) -> Result<Affinity, StoreError> {
         if rp.outcome == Outcome::Neutral {
             continue;
         }
-        track.entry(p.track_id.clone()).or_default().add(rp.reward, w);
+        track
+            .entry(p.track_id.clone())
+            .or_default()
+            .add(rp.reward, w);
         if p.artist_key.is_empty() {
             continue;
         }
-        artist.entry(p.artist_key.clone()).or_default().add(rp.reward, w);
-        bucket.entry((p.artist_key.clone(), time_bucket(p.hour, p.weekday))).or_default().add(rp.reward, w);
-        let counts = result.artist_outcomes.entry(p.artist_key.clone()).or_default();
+        artist
+            .entry(p.artist_key.clone())
+            .or_default()
+            .add(rp.reward, w);
+        bucket
+            .entry((p.artist_key.clone(), time_bucket(p.hour, p.weekday)))
+            .or_default()
+            .add(rp.reward, w);
+        let counts = result
+            .artist_outcomes
+            .entry(p.artist_key.clone())
+            .or_default();
         match rp.outcome {
             Outcome::Finished => counts.0 += 1,
             Outcome::SkippedAtOnce | Outcome::ScrubSkipped => counts.1 += 1,
@@ -247,17 +288,30 @@ pub fn affinity(conn: &Connection, now: i64) -> Result<Affinity, StoreError> {
     Ok(result)
 }
 
-pub fn set_excluded(conn: &Connection, kind: &str, id: &str, excluded: bool) -> Result<(), StoreError> {
+pub fn set_excluded(
+    conn: &Connection,
+    kind: &str,
+    id: &str,
+    excluded: bool,
+) -> Result<(), StoreError> {
     if kind != "playlist" && kind != "track" {
         return Err(StoreError::Invalid("kind must be playlist or track".into()));
     }
     if id.is_empty() || id.len() > MAX_TRACK_ID_LEN {
-        return Err(StoreError::Invalid(format!("id must be 1-{MAX_TRACK_ID_LEN} characters")));
+        return Err(StoreError::Invalid(format!(
+            "id must be 1-{MAX_TRACK_ID_LEN} characters"
+        )));
     }
     if excluded {
-        conn.execute("INSERT OR IGNORE INTO taste_excluded (kind, id) VALUES (?1, ?2)", params![kind, id])?;
+        conn.execute(
+            "INSERT OR IGNORE INTO taste_excluded (kind, id) VALUES (?1, ?2)",
+            params![kind, id],
+        )?;
     } else {
-        conn.execute("DELETE FROM taste_excluded WHERE kind = ?1 AND id = ?2", params![kind, id])?;
+        conn.execute(
+            "DELETE FROM taste_excluded WHERE kind = ?1 AND id = ?2",
+            params![kind, id],
+        )?;
     }
     Ok(())
 }

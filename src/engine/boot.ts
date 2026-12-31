@@ -1,4 +1,5 @@
 import { createContinuation, createMatchAdapter, type CatalogPort } from "./adapters";
+import { createWave } from "./wave";
 import { OutputController, type MediaDevicesLike, type SinkTarget } from "./audio/output";
 import { DeckController } from "./audio/decks";
 import pitchWorkletUrl from "./audio/pitch.worklet.ts?worker&url";
@@ -158,6 +159,7 @@ export function bootEngine(deps: BootDeps): Booted {
     decks,
     resolver,
     continuation: createContinuation(CORE_BASE_URL, deps.catalog, (input, init) => fetch(input, init), match),
+    wave: createWave(CORE_BASE_URL, deps.catalog, (input, init) => fetch(input, init), match),
     postReport: async (body) => {
       const response = await fetch(`${CORE_BASE_URL}/v1/me/playback/events`, {
         method: "POST",

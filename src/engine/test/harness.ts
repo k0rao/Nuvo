@@ -303,6 +303,7 @@ export interface Harness {
   youtube: FakeYoutube;
   match: FakeMatch;
   continuation: FakeContinuation;
+  wave: FakeContinuation;
   storage: MemoryStorage;
   reports: PlaybackEventBody[];
   notices: string[];
@@ -332,6 +333,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const youtube = new FakeYoutube();
   const match = new FakeMatch();
   const continuation = new FakeContinuation();
+  const wave = new FakeContinuation();
   const storage = options.storage ?? new MemoryStorage();
   const reports: PlaybackEventBody[] = [];
   const notices: string[] = [];
@@ -369,6 +371,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     decks: deck,
     resolver,
     continuation,
+    wave,
     postReport: async (body) => {
       reports.push(body);
       if (options.slowReport) await options.slowReport;
@@ -399,6 +402,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     youtube,
     match,
     continuation,
+    wave,
     storage,
     reports,
     notices,

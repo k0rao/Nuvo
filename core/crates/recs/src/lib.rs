@@ -10,6 +10,7 @@ pub mod rank;
 pub mod feedback;
 pub mod mixes;
 pub mod starters;
+pub mod wave;
 
 use nuvo_store::StoreError;
 use rusqlite::Connection;

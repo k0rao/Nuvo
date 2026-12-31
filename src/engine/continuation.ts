@@ -11,6 +11,8 @@ export interface ContinuationRequest {
   recent: string[];
   sessionId: string | null;
   limit: number;
+  /** The full snapshots of the seeds when the port needs more than ids, as Wave does. */
+  seedTracks?: Track[];
 }
 
 export type Suggested = Track & { reason?: RankReason };

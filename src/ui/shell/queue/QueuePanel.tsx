@@ -24,6 +24,7 @@ const ROW_STAGGER_MS = STAGGER_MS / 2;
 const ROWS_SETTLED_MS = DURATION_MS.base + STAGGERED_ROWS * ROW_STAGGER_MS + DURATION_MS.entrance;
 
 export function radioSeed(queue: readonly { title: string }[], context: string | null, autoplayFrom: number | null): string | null {
+  if (context?.startsWith("wave:")) return null;
   if (context?.startsWith("radio:")) return queue[0]?.title ?? null;
   return queue[(autoplayFrom ?? queue.length) - 1]?.title ?? null;
 }
@@ -44,8 +45,12 @@ export function QueuePanel(): JSX.Element | null {
   const open = useShellStore((state) => state.queueOpen);
   const setOpen = useShellStore((state) => state.setQueueOpen);
   const queue = usePlayerStore((state) => state.queue);
+  const origins = usePlayerStore((state) => state.origins);
   const currentIndex = usePlayerStore((state) => state.currentIndex);
-  const seed = usePlayerStore((state) => (state.repeat === "off" ? radioSeed(state.queue, state.playbackContext, state.autoplayFrom) : null));
+  const wave = usePlayerStore((state) => Boolean(state.playbackContext?.startsWith("wave:")));
+  const seed = usePlayerStore((state) =>
+    state.repeat === "off" && !state.playbackContext?.startsWith("wave:") ? radioSeed(state.queue, state.playbackContext, state.autoplayFrom) : null,
+  );
   const phase = usePresence(open);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [fresh, setFresh] = useState(true);
@@ -146,7 +151,18 @@ export function QueuePanel(): JSX.Element | null {
                   variant="track"
                   leading={<Cover src={track.coverUrl} size={36} />}
                   title={track.title}
-                  badge={track.explicit ? <Explicit label={t("ui.entity.explicit")} /> : undefined}
+                  badge={
+                    track.explicit || origins?.[index] === "wave" ? (
+                      <>
+                        {track.explicit ? <Explicit label={t("ui.entity.explicit")} /> : null}
+                        {origins?.[index] === "wave" ? (
+                          <span className={styles.wave} title={t("ui.queue.wave_badge")}>
+                            <Icon name="wave" size={14} />
+                          </span>
+                        ) : null}
+                      </>
+                    ) : undefined
+                  }
                   subtitle={<ArtistLinks track={track} />}
                   meta={formatDuration(track.durationMs)}
                   active={index === currentIndex}
@@ -174,6 +190,12 @@ export function QueuePanel(): JSX.Element | null {
           <p className={styles.then}>
             <Icon name="radio" size={14} />
             <span>{t("ui.queue.then_radio", { seed })}</span>
+          </p>
+        ) : null}
+        {wave ? (
+          <p className={styles.then}>
+            <Icon name="wave" size={14} />
+            <span>{t("ui.queue.wave")}</span>
           </p>
         ) : null}
       </div>

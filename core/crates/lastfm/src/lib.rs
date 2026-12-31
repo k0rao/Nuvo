@@ -68,6 +68,43 @@ pub struct Scrobble {
     pub timestamp: i64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimilarTrack {
+    pub title: String,
+    pub artist: String,
+    /// Similarity from 0 to 1.
+    pub match_score: f64,
+    pub mbid: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimilarArtist {
+    pub name: String,
+    /// Similarity from 0 to 1.
+    pub match_score: f64,
+}
+
+fn as_list(value: Option<&Value>) -> &[Value] {
+    match value {
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(item @ Value::Object(_)) => std::slice::from_ref(item),
+        _ => &[],
+    }
+}
+
+fn score(value: Option<&Value>) -> f64 {
+    let parsed = match value {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    parsed.filter(|v| v.is_finite()).unwrap_or(0.5).clamp(0.0, 1.0)
+}
+
+fn non_empty(value: Option<&Value>) -> Option<String> {
+    value.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Session {
     pub name: String,
@@ -170,6 +207,37 @@ impl Lastfm {
         let accepted = attr["accepted"].as_i64().unwrap_or(0);
         let ignored = attr["ignored"].as_i64().unwrap_or(0);
         Ok((accepted, ignored))
+    }
+
+    /// `track.getSimilar`: tracks close to the given artist and title, best match first.
+    pub async fn similar_tracks(&self, creds: &Credentials, artist: &str, track: &str, limit: usize) -> Result<Vec<SimilarTrack>, LastfmError> {
+        let params = vec![
+            ("artist".into(), artist.to_string()),
+            ("track".into(), track.to_string()),
+            ("limit".into(), limit.clamp(1, 100).to_string()),
+            ("autocorrect".into(), "1".into()),
+        ];
+        let body = self.call(creds, "track.getSimilar", params).await?;
+        let items = as_list(body.pointer("/similartracks/track"));
+        Ok(items
+            .iter()
+            .filter_map(|item| {
+                let title = non_empty(item.get("name"))?;
+                let artist = item.get("artist").and_then(|a| a.get("name").or(Some(a))).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?.to_string();
+                Some(SimilarTrack { title, artist, match_score: score(item.get("match")), mbid: non_empty(item.get("mbid")) })
+            })
+            .collect())
+    }
+
+    /// `artist.getSimilar`: artists close to the given one, best match first.
+    pub async fn similar_artists(&self, creds: &Credentials, artist: &str, limit: usize) -> Result<Vec<SimilarArtist>, LastfmError> {
+        let params = vec![("artist".into(), artist.to_string()), ("limit".into(), limit.clamp(1, 100).to_string()), ("autocorrect".into(), "1".into())];
+        let body = self.call(creds, "artist.getSimilar", params).await?;
+        let items = as_list(body.pointer("/similarartists/artist"));
+        Ok(items
+            .iter()
+            .filter_map(|item| Some(SimilarArtist { name: non_empty(item.get("name"))?, match_score: score(item.get("match")) }))
+            .collect())
     }
 
     async fn call(&self, creds: &Credentials, method: &str, mut params: Vec<(String, String)>) -> Result<Value, LastfmError> {

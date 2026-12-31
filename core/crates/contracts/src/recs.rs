@@ -91,6 +91,86 @@ pub struct SeedsResponse {
     pub seeds: Vec<String>,
 }
 
+/// A similar track returned by an external service, keyed by artist and title.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveDescriptor {
+    pub title: String,
+    pub artist: String,
+    /// Similarity from 0 to 1, lower when the service gives none.
+    pub score: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mbid: Option<String>,
+}
+
+/// A similar artist returned by an external service.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveArtist {
+    pub name: String,
+    /// Similarity from 0 to 1, lower when the service gives none.
+    pub score: f64,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WavePlanRequest {
+    /// Snapshot of the seed track.
+    pub seed: Value,
+    #[serde(default)]
+    pub recent: Vec<String>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveQuery {
+    /// Text to look up in the catalog.
+    pub query: String,
+    pub title: String,
+    pub artist: String,
+    pub score: f64,
+    /// `track` or `artist`.
+    pub kind: &'static str,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WavePlanResponse {
+    pub seed_id: String,
+    /// `lastfm` when similar tracks came from the service, `local` when only local signals are available.
+    pub source: String,
+    /// True when the similar tracks came from the stored copy.
+    pub cached: bool,
+    pub queries: Vec<WaveQuery>,
+    pub similar_artists: Vec<WaveArtist>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveRankRequest {
+    /// Snapshot of the seed track.
+    pub seed: Value,
+    #[serde(default)]
+    pub recent: Vec<String>,
+    /// Track snapshots gathered for this seed (at most 500).
+    pub candidates: Vec<Value>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub tz_offset_min: Option<i64>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveRankResponse {
+    pub batch_id: String,
+    pub items: Vec<RankedItem>,
+    /// `lastfm` when the stored similar tracks were used, `local` otherwise.
+    pub source: String,
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolRequest {
